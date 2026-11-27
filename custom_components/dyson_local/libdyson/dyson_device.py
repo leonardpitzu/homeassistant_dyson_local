@@ -25,6 +25,16 @@ _LOGGER = logging.getLogger(__name__)
 
 TIMEOUT = 10
 
+# paho's callback API v2 hands an MQTT 3.1 CONNACK over as an MQTT 5 ReasonCode,
+# whose numbers differ (bad credentials is 134, not 4): compare by name, as paho
+# recommends.
+RC_SUCCESS = "Success"
+RC_BAD_CREDENTIALS = "Bad user name or password"
+RC_IDENTIFIER_REJECTED = "Client identifier not valid"
+RC_SERVER_UNAVAILABLE = "Server unavailable"
+RC_NOT_AUTHORIZED = "Not authorized"
+RC_UNSPECIFIED = "Unspecified error"  # what paho makes of codes MQTT 3.1 does not define
+
 
 class DysonDevice:
     """Base class for dyson devices."""
@@ -72,51 +82,52 @@ class DysonDevice:
 
     def connect(self, host: str) -> None:
         """Connect to the device MQTT broker."""
-        _LOGGER.debug("Connecting to MQTT broker at %s for device %s (type: %s)", 
+        _LOGGER.debug("Connecting to MQTT broker at %s for device %s (type: %s)",
                      host, self._serial, self.device_type)
-        
+
         self._disconnected.clear()
-        self._mqtt_client = mqtt.Client(protocol=mqtt.MQTTv31)
+        self._mqtt_client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, protocol=mqtt.MQTTv31)
         self._mqtt_client.username_pw_set(self._serial, self._credential)
         error = None
 
-        def _on_connect(client: mqtt.Client, userdata: Any, flags, rc):
-            _LOGGER.debug("MQTT connection attempt result code: %d", rc)
-            
+        def _on_connect(client: mqtt.Client, userdata: Any, flags, reason_code, properties):
+            _LOGGER.debug("MQTT connection attempt result: %s", reason_code)
+
             # Log detailed connection results
-            if rc == mqtt.CONNACK_ACCEPTED:
+            if reason_code == RC_SUCCESS:
                 _LOGGER.debug("MQTT connection accepted, subscribing to status topic: %s", self._status_topic)
-            elif rc == mqtt.CONNACK_REFUSED_BAD_USERNAME_PASSWORD:
-                _LOGGER.error("MQTT connection refused: Bad username/password (rc=1)")
+            elif reason_code == RC_BAD_CREDENTIALS:
+                _LOGGER.error("MQTT connection refused: Bad username/password")
                 _LOGGER.error("  Username: %s", self._serial)
                 _LOGGER.error("  This usually indicates invalid credentials")
-            elif rc == mqtt.CONNACK_REFUSED_IDENTIFIER_REJECTED:
-                _LOGGER.error("MQTT connection refused: Identifier rejected (rc=2)")
-            elif rc == mqtt.CONNACK_REFUSED_SERVER_UNAVAILABLE:
-                _LOGGER.error("MQTT connection refused: Server unavailable (rc=3)")
-            elif rc == mqtt.CONNACK_REFUSED_NOT_AUTHORIZED:
-                _LOGGER.error("MQTT connection refused: Not authorized (rc=5)")
-            elif rc == 7:
-                _LOGGER.error("MQTT connection refused: Connection refused (rc=7)")
+            elif reason_code == RC_IDENTIFIER_REJECTED:
+                _LOGGER.error("MQTT connection refused: Identifier rejected")
+            elif reason_code == RC_SERVER_UNAVAILABLE:
+                _LOGGER.error("MQTT connection refused: Server unavailable")
+            elif reason_code == RC_NOT_AUTHORIZED:
+                _LOGGER.error("MQTT connection refused: Not authorized")
+            elif reason_code == RC_UNSPECIFIED:
+                # Any CONNACK code outside MQTT 3.1's, such as the 7 some devices send.
+                _LOGGER.error("MQTT connection refused: Connection refused (code outside MQTT 3.1)")
                 _LOGGER.error("  This may indicate:")
                 _LOGGER.error("    - Wrong device type (current: %s)", self.device_type)
                 _LOGGER.error("    - Device firmware issue")
                 _LOGGER.error("    - Device MQTT broker not available")
                 _LOGGER.error("    - Too many concurrent connections")
             else:
-                _LOGGER.error("MQTT connection refused: Unknown error (rc=%d)", rc)
-            
+                _LOGGER.error("MQTT connection refused: %s", reason_code)
+
             nonlocal error
-            if rc == mqtt.CONNACK_REFUSED_BAD_USERNAME_PASSWORD:
+            if reason_code == RC_BAD_CREDENTIALS:
                 error = DysonInvalidCredential
-            elif rc != mqtt.CONNACK_ACCEPTED:
+            elif reason_code.is_failure:
                 error = DysonConnectionRefused
             else:
                 self._subscribe_topics(client)
             self._connected.set()
 
-        def _on_disconnect(client, userdata, rc):
-            _LOGGER.debug("MQTT disconnected with result code %d", rc)
+        def _on_disconnect(client, userdata, flags, reason_code, properties):
+            _LOGGER.debug("MQTT disconnected: %s", reason_code)
 
         self._disconnected.set()
 
@@ -169,16 +180,19 @@ class DysonDevice:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _on_connect(self, client: mqtt.Client, userdata: Any, flags, rc):
-        _LOGGER.debug("Connected with result code %d", rc)
+    def _on_connect(self, client: mqtt.Client, userdata: Any, flags, reason_code, properties):
+        _LOGGER.debug("Connected: %s", reason_code)
+        if reason_code.is_failure:
+            # paho reconnects on its own; a refused attempt is not a connection.
+            return
         self._disconnected.clear()
         self._connected.set()
         self._subscribe_topics(client)
         for callback in self._callbacks:
             callback(MessageType.STATE)
 
-    def _on_disconnect(self, client, userdata, rc):
-        _LOGGER.debug(f"Disconnected with result code {str(rc)}")
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties):
+        _LOGGER.debug("Disconnected: %s", reason_code)
         self._connected.clear()
         self._disconnected.set()
         for callback in self._callbacks:

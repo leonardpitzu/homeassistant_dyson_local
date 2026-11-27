@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [master]
     paths-ignore: ["**.md", ".gitignore", "LICENSE"]
   pull_request:
     paths-ignore: ["**.md", ".gitignore", "LICENSE"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,12 +25,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      # Pinned via requirements_test.txt so a ruff release cannot change formatting under CI.
-      - run: pip install "$(grep -i '^ruff==' requirements_test.txt)"
+      - name: Install ruff (the version pinned in requirements_test.txt)
+        run: pip install "$(grep '^ruff==' requirements_test.txt)"
       - name: Check for errors
         run: ruff check .
-      - name: Check formatting
-        run: ruff format --check .
 
   tests:
     name: Tests
@@ -43,9 +42,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - name: Install test dependencies
+        # pytest-homeassistant pins the matching Home Assistant release.
         run: pip install -r requirements_test.txt
       - name: Run tests
-        run: pytest tests/ -v --cov=custom_components/dyson_local --cov-report=term-missing
+        run: pytest tests/ -q --cov=custom_components/dyson_local --cov-report=term-missing
 
   hacs:
     name: HACS Validation

@@ -3,11 +3,11 @@
     "name": "Dyson",
     "codeowners": ["@leonardpitzu"],
     "config_flow": true,
-    "dependencies": ["mqtt", "zeroconf"],
+    "dependencies": ["zeroconf"],
     "documentation": "https://github.com/leonardpitzu/homeassistant_dyson_local",
     "import_executor": true,
     "iot_class": "local_push",
     "issue_tracker": "https://github.com/leonardpitzu/homeassistant_dyson_local/issues",
-    "requirements": [],
-    "version": "2.1.0"
+    "requirements": ["paho-mqtt>=2.0"],
+    "version": "2.2.0"
 }

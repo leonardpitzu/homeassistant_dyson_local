@@ -12,7 +12,7 @@ from homeassistant.components.zeroconf import async_get_instance
 from homeassistant.config_entries import SOURCE_DISCOVERY, ConfigEntry
 from homeassistant.const import CONF_HOST, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -41,6 +41,7 @@ from .libdyson.dyson_device import DysonDevice
 from .libdyson.exceptions import (
     DysonException,
     DysonInvalidAuth,
+    DysonInvalidCredential,
     DysonNetworkError,
 )
 
@@ -120,7 +121,8 @@ async def _async_setup_account(hass: HomeAssistant, entry: DysonCloudConfigEntry
     except DysonNetworkError as err:
         raise ConfigEntryNotReady("Cannot connect to the Dyson cloud service") from err
     except DysonInvalidAuth as err:
-        raise ConfigEntryNotReady("Invalid MyDyson credentials") from err
+        # Retrying a rejected sign-in never helps: ask the user to sign in again.
+        raise ConfigEntryAuthFailed("The MyDyson sign-in is no longer valid") from err
 
     _LOGGER.debug("Retrieved %d devices from the %s cloud region", len(devices), region)
     for device in devices:
@@ -153,6 +155,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data.get(CONF_HOST) or await _async_discover_host(hass, device)
     try:
         await hass.async_add_executor_job(device.connect, host)
+    except DysonInvalidCredential as err:
+        raise ConfigEntryAuthFailed(f"{device.serial} rejected its stored credential") from err
     except DysonException as err:
         raise ConfigEntryNotReady(f"Cannot connect to {device.serial} at {host}") from err
 

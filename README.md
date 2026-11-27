@@ -2,13 +2,13 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 
-A custom [Home Assistant](https://www.home-assistant.io/) integration for **local control of Dyson devices** over their on-device MQTT API — fans, purifiers, heaters, humidifiers, and robot vacuums — with no cloud polling once set up.
+A custom [Home Assistant](https://www.home-assistant.io/) integration for **local control of Dyson devices** over their on-device MQTT API - fans, purifiers, heaters, humidifiers, and robot vacuums - with no cloud polling once set up.
 
 This is a personal fork of [libdyson-wg/ha-dyson](https://github.com/libdyson-wg/ha-dyson) that **vendors the [libdyson-neon](https://github.com/libdyson-wg/libdyson-neon) library inside the integration** (one self-contained HACS install, no separate PyPI dependency) and adds **humidifier water-tank and filter fault sensors** on top.
 
 ## Features
 
-Everything the upstream integration provides — `fan`, `humidifier`, `climate`, `sensor`, `binary_sensor`, `switch`, `select`, `button`, `vacuum`, and `camera` entities depending on your model — plus the additions below.
+Everything the upstream integration provides - `fan`, `humidifier`, `climate`, `sensor`, `binary_sensor`, `switch`, `select`, `button`, `vacuum`, and `camera` entities depending on your model - plus the additions below.
 
 ### Fault sensors (new in this fork)
 
@@ -21,7 +21,7 @@ The integration now subscribes to each fan-family device's `status/faults` MQTT 
 
 Both are diagnostic entities. Because faults are event-driven, an entity reads **unknown** until the device first reports its fault state (on connect, and whenever a fault changes).
 
-This closes [ha-dyson #34](https://github.com/libdyson-wg/ha-dyson/issues/34) — automate a refill notification the moment your humidifier runs dry:
+This closes [ha-dyson #34](https://github.com/libdyson-wg/ha-dyson/issues/34) - automate a refill notification the moment your humidifier runs dry:
 
 ```yaml
 automation:
@@ -51,7 +51,7 @@ automation:
 1. Copy the `custom_components/dyson_local` folder into your Home Assistant `config/custom_components/` directory.
 2. Restart Home Assistant.
 
-> The vendored `libdyson` library lives inside `custom_components/dyson_local/libdyson/`, so there is nothing else to install.
+> The vendored `libdyson` library lives inside `custom_components/dyson_local/libdyson/`. Its one dependency, `paho-mqtt`, is declared in the manifest; Home Assistant already ships it, so there is nothing else to install.
 
 ## Configuration
 
@@ -59,14 +59,16 @@ automation:
 2. Search for **Dyson**.
 3. Choose to set the device up via your **Dyson account** (to fetch credentials automatically) or **manually** with the device's serial, credential, and host.
 
-The integration keeps the `dyson_local` domain, so it is a drop-in replacement for the upstream integration — existing entity IDs are preserved.
+If the MyDyson sign-in expires or a device rejects its stored credential, Home Assistant asks you to re-authenticate instead of retrying forever: sign in to MyDyson again, or give the device its credential again from its Wi-Fi sticker or by typing it.
+
+The integration keeps the `dyson_local` domain, so it is a drop-in replacement for the upstream integration - existing entity IDs are preserved.
 
 ## Credits
 
-- [libdyson-wg/ha-dyson](https://github.com/libdyson-wg/ha-dyson) — the upstream Home Assistant integration this fork is based on.
-- [libdyson-wg/libdyson-neon](https://github.com/libdyson-wg/libdyson-neon) — the Dyson protocol library vendored here.
+- [libdyson-wg/ha-dyson](https://github.com/libdyson-wg/ha-dyson) - the upstream Home Assistant integration this fork is based on.
+- [libdyson-wg/libdyson-neon](https://github.com/libdyson-wg/libdyson-neon) - the Dyson protocol library vendored here.
 - The contributors to [ha-dyson #34](https://github.com/libdyson-wg/ha-dyson/issues/34) who reverse-engineered the `status/faults` topic and the `tnke` water-tank flag.
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

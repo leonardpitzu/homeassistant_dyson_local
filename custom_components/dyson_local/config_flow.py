@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Mapping
+from typing import Any
 
 import probatio as vol
 from homeassistant import config_entries
 from homeassistant.components.zeroconf import async_get_instance
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlowResult
 from homeassistant.const import CONF_EMAIL, CONF_HOST, CONF_NAME, CONF_PASSWORD
 from homeassistant.exceptions import HomeAssistantError
 
@@ -136,7 +139,10 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if info is not None:
             email = info[CONF_EMAIL]
             await self.async_set_unique_id(f"global_{email}")
-            self._abort_if_unique_id_configured()
+            if self.source == SOURCE_REAUTH:
+                self._abort_if_unique_id_mismatch()
+            else:
+                self._abort_if_unique_id_configured()
 
             account = DysonAccount()
             try:
@@ -171,6 +177,10 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except DysonLoginFailure:
                 errors["base"] = "invalid_auth"
             else:
+                if self.source == SOURCE_REAUTH:
+                    return self.async_update_reload_and_abort(
+                        self._get_reauth_entry(), data_updates={CONF_AUTH: auth_info}
+                    )
                 return self.async_create_entry(
                     title=f"MyDyson: {self._email} ({self._region})",
                     data={
@@ -226,6 +236,10 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except DysonLoginFailure:
                 errors["base"] = "invalid_otp"
             else:
+                if self.source == SOURCE_REAUTH:
+                    return self.async_update_reload_and_abort(
+                        self._get_reauth_entry(), data_updates={CONF_AUTH: auth_info}
+                    )
                 return self.async_create_entry(
                     title=f"MyDyson: {self._mobile} ({self._region})",
                     data={
@@ -345,6 +359,66 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         }
         self._device_info = info
         return await self.async_step_host()
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """Sign in to MyDyson again, or give the device its credential again."""
+        if CONF_REGION in entry_data:
+            self._region = entry_data[CONF_REGION]
+            if self._region == "CN":
+                return await self.async_step_mobile()
+            return await self.async_step_email()
+        return await self.async_step_reauth_device()
+
+    async def async_step_reauth_device(self, info: dict | None = None) -> ConfigFlowResult:
+        """Let the user pick where the device's credential comes from."""
+        return self.async_show_menu(step_id="reauth_device", menu_options=["reauth_wifi", "reauth_credential"])
+
+    async def async_step_reauth_wifi(self, info: dict | None = None) -> ConfigFlowResult:
+        """Derive the credential from the device's Wi-Fi sticker."""
+        errors: dict[str, str] = {}
+        if info is not None:
+            try:
+                serial, credential, _ = get_mqtt_info_from_wifi_info(info[CONF_SSID], info[CONF_PASSWORD])
+            except DysonFailedToParseWifiInfo:
+                errors["base"] = "cannot_parse_wifi_info"
+            else:
+                if serial != self._get_reauth_entry().data[CONF_SERIAL]:
+                    errors["base"] = "wrong_device"
+                elif (result := await self._async_reauth_with(credential, errors)) is not None:
+                    return result
+        return self.async_show_form(
+            step_id="reauth_wifi",
+            data_schema=vol.Schema({vol.Required(CONF_SSID): str, vol.Required(CONF_PASSWORD): str}),
+            errors=errors,
+        )
+
+    async def async_step_reauth_credential(self, info: dict | None = None) -> ConfigFlowResult:
+        """Take the device's MQTT credential as typed."""
+        errors: dict[str, str] = {}
+        if info is not None and (result := await self._async_reauth_with(info[CONF_CREDENTIAL], errors)) is not None:
+            return result
+        return self.async_show_form(
+            step_id="reauth_credential",
+            data_schema=vol.Schema({vol.Required(CONF_CREDENTIAL): str}),
+            errors=errors,
+        )
+
+    async def _async_reauth_with(self, credential: str, errors: dict[str, str]) -> ConfigFlowResult | None:
+        """Prove the credential against the device, then store it; None when it failed."""
+        entry = self._get_reauth_entry()
+        try:
+            await self._async_try_connect(
+                entry.data[CONF_SERIAL], credential, entry.data[CONF_DEVICE_TYPE], entry.data.get(CONF_HOST)
+            )
+        except InvalidAuth:
+            errors["base"] = "invalid_auth"
+        except CannotConnect:
+            errors["base"] = "cannot_connect"
+        except CannotFind:
+            errors["base"] = "cannot_find"
+        else:
+            return self.async_update_reload_and_abort(entry, data_updates={CONF_CREDENTIAL: credential})
+        return None
 
     async def _async_get_entry_data(
         self,
