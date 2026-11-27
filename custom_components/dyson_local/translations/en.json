@@ -55,26 +55,6 @@
         "data": {
           "otp": "MyDyson verification code (Check your mobile phone)"
         }
-      },
-      "reauth_device": {
-        "title": "Re-authenticate the device",
-        "description": "The device rejected its stored credential. Give it again from its Wi-Fi sticker, or enter the credential itself.",
-        "menu_options": {
-          "reauth_wifi": "Use the device's Wi-Fi sticker",
-          "reauth_credential": "Enter the credential"
-        }
-      },
-      "reauth_wifi": {
-        "description": "Enter the Wi-Fi details from the sticker on the device body or in its manual.",
-        "data": {
-          "ssid": "Device Wi-Fi SSID",
-          "password": "Device Wi-Fi Password"
-        }
-      },
-      "reauth_credential": {
-        "data": {
-          "credential": "Credential"
-        }
       }
     },
     "error": {
@@ -86,8 +66,7 @@
       "invalid_auth": "Invalid password. Please double check and try again.",
       "invalid_otp": "Invalid MyDyson verification code. Please confirm the verification code in your email.",
       "otp_too_frequent": "Too many login attempts. Please wait a little while and try again later.",
-      "unknown_device_type": "Unknown device type. This device model may not be supported yet.  Please open an issue on GitHub to report this.",
-      "wrong_device": "This Wi-Fi sticker belongs to another device"
+      "unknown_device_type": "Unknown device type. This device model may not be supported yet.  Please open an issue on GitHub to report this."
     },
     "abort": {
       "already_configured": "Device already configured",

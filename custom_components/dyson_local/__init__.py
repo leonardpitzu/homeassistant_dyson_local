@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from threading import Event
 
@@ -16,6 +16,8 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .cloud.const import CONF_AUTH, CONF_REGION
 from .const import (
@@ -41,8 +43,8 @@ from .libdyson.dyson_device import DysonDevice
 from .libdyson.exceptions import (
     DysonException,
     DysonInvalidAuth,
-    DysonInvalidCredential,
     DysonNetworkError,
+    DysonServerError,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,6 +53,13 @@ ENVIRONMENTAL_DATA_UPDATE_INTERVAL = timedelta(seconds=30)
 DISCOVERY_TIMEOUT = 10
 
 CLOUD_PLATFORMS = [Platform.CAMERA]
+
+# The MyDyson cloud now and then rejects a valid sign-in while it has an
+# incident and accepts it again once it recovers. Only a rejection that lasts
+# this long means the sign-in itself is gone and the user has to sign in again.
+CLOUD_AUTH_GRACE = timedelta(hours=1)
+# When each account entry's sign-in was first rejected, across setup retries.
+DATA_AUTH_REJECTED_SINCE: HassKey[dict[str, datetime]] = HassKey(f"{DOMAIN}_auth_rejected_since")
 VACUUM_TYPES = (Dyson360Eye, Dyson360Heurist, Dyson360VisNav)
 
 
@@ -116,13 +125,19 @@ async def _async_setup_account(hass: HomeAssistant, entry: DysonCloudConfigEntry
     else:
         account = DysonAccount(entry.data[CONF_AUTH])
 
+    rejected_since = hass.data.setdefault(DATA_AUTH_REJECTED_SINCE, {})
     try:
         devices = await hass.async_add_executor_job(account.devices)
-    except DysonNetworkError as err:
-        raise ConfigEntryNotReady("Cannot connect to the Dyson cloud service") from err
+    except (DysonNetworkError, DysonServerError) as err:
+        raise ConfigEntryNotReady("The Dyson cloud service is not available right now") from err
     except DysonInvalidAuth as err:
-        # Retrying a rejected sign-in never helps: ask the user to sign in again.
-        raise ConfigEntryAuthFailed("The MyDyson sign-in is no longer valid") from err
+        since = rejected_since.setdefault(entry.entry_id, dt_util.utcnow())
+        if dt_util.utcnow() - since < CLOUD_AUTH_GRACE:
+            raise ConfigEntryNotReady(
+                "MyDyson rejected the sign-in; retrying in case the cloud has an incident"
+            ) from err
+        raise ConfigEntryAuthFailed(f"MyDyson has rejected the sign-in since {since.isoformat()}") from err
+    rejected_since.pop(entry.entry_id, None)
 
     _LOGGER.debug("Retrieved %d devices from the %s cloud region", len(devices), region)
     for device in devices:
@@ -155,9 +170,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data.get(CONF_HOST) or await _async_discover_host(hass, device)
     try:
         await hass.async_add_executor_job(device.connect, host)
-    except DysonInvalidCredential as err:
-        raise ConfigEntryAuthFailed(f"{device.serial} rejected its stored credential") from err
     except DysonException as err:
+        # A device that is unplugged, booting or being moved refuses or ignores the
+        # connection, at times with a credential error, until it is back. Retry
+        # until it answers: the stored credential stays valid, so there is
+        # nothing for the user to do.
         raise ConfigEntryNotReady(f"Cannot connect to {device.serial} at {host}") from err
 
     coordinator = None

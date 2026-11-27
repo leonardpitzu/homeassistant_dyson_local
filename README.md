@@ -59,7 +59,7 @@ automation:
 2. Search for **Dyson**.
 3. Choose to set the device up via your **Dyson account** (to fetch credentials automatically) or **manually** with the device's serial, credential, and host.
 
-If the MyDyson sign-in expires or a device rejects its stored credential, Home Assistant asks you to re-authenticate instead of retrying forever: sign in to MyDyson again, or give the device its credential again from its Wi-Fi sticker or by typing it.
+The MyDyson account is only used to discover your devices; after that the integration talks to each device locally. If the Dyson cloud is unavailable, or rejects the sign-in for less than an hour (its incidents do that, and it recovers on its own), the account entry keeps retrying. Only a sign-in rejected for over an hour asks you to sign in to MyDyson again. A device that is unplugged, rebooting or being moved is retried until it is back, with nothing for you to do.
 
 The integration keeps the `dyson_local` domain, so it is a drop-in replacement for the upstream integration - existing entity IDs are preserved.
 
