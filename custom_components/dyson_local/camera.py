@@ -40,6 +40,9 @@ class DysonCleaningMapEntity(Camera):
     """Dyson vacuum cleaning map entity."""
 
     _attr_icon = "mdi:map"
+    # Camera turns polling off by default, which left update() to run once at
+    # setup; the map must follow new cleaning runs every SCAN_INTERVAL.
+    _attr_should_poll = True
 
     def __init__(self, device: DysonCloud360Eye, device_info: DysonDeviceInfo) -> None:
         """Initialize the entity."""

@@ -1,16 +1,19 @@
 [project]
 name = "homeassistant-dyson-local"
-version = "2.0.0"
+version = "2.1.0"
 description = "Home Assistant custom integration for local control of Dyson devices, with the libdyson library vendored in"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported
+addopts = "-p no:respx"
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 120
 # The libdyson package is vendored third-party code (a fork of libdyson-neon);
 # lint it on its own terms, not as first-party code.
@@ -23,8 +26,9 @@ select = [
     "W",   # pycodestyle warnings
     "B",   # flake8-bugbear (common bug patterns)
     "I",   # isort (import ordering)
+    "UP",  # pyupgrade
 ]
 ignore = [
-    "E501",  # line too long – leave to formatter / personal preference
+    "E501",  # line too long - leave to formatter / personal preference
     "W293",  # blank line contains whitespace
 ]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant import config_entries
 from homeassistant.components.zeroconf import async_get_instance
 from homeassistant.const import CONF_EMAIL, CONF_HOST, CONF_NAME, CONF_PASSWORD
@@ -403,7 +403,8 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 raise CannotFind
 
         try:
-            device.connect(host)
+            # Blocking MQTT handshake (up to its own timeout): keep it off the loop.
+            await self.hass.async_add_executor_job(device.connect, host)
         except DysonInvalidCredential as err:
             raise InvalidAuth from err
         except DysonException as err:
@@ -416,6 +417,9 @@ class DysonLocalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 err,
             )
             raise CannotConnect from err
+        # The flow only proves the device answers; the entry setup opens its own
+        # connection, so don't leave this MQTT client and its thread running.
+        await self.hass.async_add_executor_job(device.disconnect)
 
 
 class CannotConnect(HomeAssistantError):

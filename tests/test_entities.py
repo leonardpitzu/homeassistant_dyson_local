@@ -40,8 +40,9 @@ def test_sub_entity_identity(device: MagicMock) -> None:
     assert entity.unique_id == f"{SERIAL}-filter_replacement"
     assert entity.name == "Filter Replacement"
     assert entity.has_entity_name is True
-    assert entity.device_info["name"] == DEVICE_NAME
-    assert entity.device_info["identifiers"] == {("dyson_local", SERIAL)}
+    # DeviceInfo is a dataclass since Home Assistant 2026.12: read attributes.
+    assert entity.device_info.name == DEVICE_NAME
+    assert entity.device_info.identifiers == {("dyson_local", SERIAL)}
 
 
 def test_main_entity_identity(device: MagicMock) -> None:
@@ -81,11 +82,17 @@ def test_every_vacuum_state_is_mapped() -> None:
 
 def test_vacuum_battery_lives_on_the_sensor(device: MagicMock) -> None:
     """Battery moved off the vacuum entity; the sensor is the replacement."""
-    assert VacuumEntityFeature.BATTERY not in SUPPORTED_FEATURES
-
+    # Home Assistant 2026.12 dropped VacuumEntityFeature.BATTERY altogether.
+    assert "BATTERY" not in VacuumEntityFeature.__members__
     device.battery_level = 55
     sensor = DysonBatterySensor(device, DEVICE_NAME)
     assert sensor.unique_id == f"{SERIAL}-battery_level"
     assert sensor.device_class is SensorDeviceClass.BATTERY
     assert sensor.native_unit_of_measurement == PERCENTAGE
     assert sensor.native_value == 55
+
+
+def test_vacuum_does_not_claim_the_deprecated_status_feature() -> None:
+    """StateVacuumEntity ignores STATUS; Home Assistant marks it deprecated."""
+    assert VacuumEntityFeature.STATUS not in SUPPORTED_FEATURES
+    assert VacuumEntityFeature.STATE in SUPPORTED_FEATURES

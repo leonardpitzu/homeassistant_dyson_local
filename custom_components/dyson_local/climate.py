@@ -44,7 +44,7 @@ class DysonClimateEntity(DysonEntity, ClimateEntity):
     _attr_max_temp = 37
     _attr_min_temp = 1
     _attr_supported_features = SUPPORT_FLAGS
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -75,7 +75,7 @@ class DysonClimateEntity(DysonEntity, ClimateEntity):
         self._device.turn_off()
 
     @property
-    def target_temperature(self) -> int:
+    def native_target_temperature(self) -> int:
         """Return the target temperature."""
         return self._device.heat_target - 273
 
@@ -85,7 +85,7 @@ class DysonClimateEntity(DysonEntity, ClimateEntity):
         return self._device.temperature
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         temperature_kelvin = self._current_temperature_kelvin
         if isinstance(temperature_kelvin, str):
@@ -93,9 +93,15 @@ class DysonClimateEntity(DysonEntity, ClimateEntity):
         return float(f"{(temperature_kelvin - 273.15):.1f}")
 
     @environmental_property
-    def current_humidity(self) -> int:
-        """Return the current humidity."""
+    def _current_humidity_raw(self) -> int:
+        """Return the current humidity, or a sentinel string while the sensor is off or warming up."""
         return self._device.humidity
+
+    @property
+    def current_humidity(self) -> int | None:
+        """Return the current humidity; None (unknown) instead of the sentinel strings."""
+        humidity = self._current_humidity_raw
+        return None if isinstance(humidity, str) else humidity
 
     def set_temperature(self, **kwargs):
         """Set new target temperature."""
